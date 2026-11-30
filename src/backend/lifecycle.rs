@@ -76,6 +76,17 @@ pub fn start_services_sync() -> Result<(), String> {
 
     ensure_runtime_bind_dirs(&compose)?;
 
+    let disabled = site::disable_orphaned_site_configs();
+    if !disabled.is_empty() {
+        utils::emit_notification(
+            utils::NotificationType::Warning,
+            format!(
+                "Disabled site config(s) whose directory is missing: {}",
+                disabled.join(", ")
+            ),
+        );
+    }
+
     docker::docker_block_on(async {
         let client = docker::stack_client()?;
         docker::require_daemon(&client).await?;
