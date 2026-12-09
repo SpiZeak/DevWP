@@ -1,8 +1,9 @@
 # DevWP
 
 A pure-Rust desktop application (Dioxus 0.7, desktop) for simplified local
-WordPress development using Docker and FrankenPHP. The React/TypeScript
-Tauri frontend was migrated to a single Rust binary: RSX components call backend
+WordPress development using Docker and FrankenPHP. DevWP began as an Electron
+app, then moved to Tauri; that React/TypeScript Tauri frontend was in turn
+migrated to a single Rust binary: RSX components call backend
 functions directly (no IPC, no Node toolchain), state lives in process-wide
 `SyncSignal`s, and Tailwind v4 CSS is prebuilt and committed.
 
@@ -114,6 +115,7 @@ build args for the web image). The Rust code reads no app env vars.
 - **Tailwind CSS is prebuilt and committed** (`src/assets/style.css`). After changing any class names in `src/**/*.rs` or anything in `src/assets/{tailwind,theme,fonts}.css`, run `scripts/build-css.sh` and commit the regenerated `style.css` — otherwise the UI won't reflect the change. The script downloads the standalone Tailwind v4.3.0 CLI into `$XDG_CACHE_HOME` on first use (network fetch).
 - **Fonts are pruned to the 4 weights the UI uses** (regular/medium/semibold/bold, ~5 MB total). No patched variable font exists upstream (Nerd Fonts ships static OTFs only), and the plain Monaspace variable font lacks the nerd glyphs the UI's icons depend on.
 - **Git submodules**: CI checks out with `submodules: recursive`; `.gitmodules` is present.
+- **GitHub "About" metadata comes from `Cargo.toml`**: `package.description` and `package.metadata.github.topics` are pushed to the repo description/topics by `.github/workflows/repo-metadata.yml` on master pushes touching `Cargo.toml`. Edit them there, not in the repo settings. Needs the `REPO_METADATA_TOKEN` secret (fine-grained PAT, Administration: write); without it the job warns and skips.
 - **`compose.yml` mounts host paths**: `~/www` (webroot), `~/.ssh`, `~/.config/composer` are bind-mounted — they must exist on the host for the stack to behave.
 - **FrankenPHP base tag is pinned** (`dunglas/frankenphp:1.14-php8.6-trixie`, recorded in `config/frankenphp/Dockerfile`); bump deliberately.
 - **`/usr/local/bin/php` inside `devwp_web` is a shim** (`config/frankenphp/php-shim.sh`): `frankenphp php-cli` rejects `-d`, so the shim strips `-d` pairs and applies the WP-CLI `error_reporting` via the `cli-extra` ini scan dir. WP-CLI/composer/`php -r` probes depend on it.

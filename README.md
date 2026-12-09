@@ -8,7 +8,7 @@ A pure-Rust desktop application (Dioxus) for simplified local WordPress developm
 
 ## What changed in the Dioxus migration
 
-DevWP was previously a Tauri app (Rust backend + React/TypeScript renderer). It is now a **single Rust binary** built with [Dioxus](https://dioxuslabs.com) desktop:
+DevWP started as an Electron app, then moved to Tauri (Rust backend + React/TypeScript renderer). It is now a **single Rust binary** built with [Dioxus](https://dioxuslabs.com) desktop:
 
 - All React components became Dioxus RSX components; there is no Node/TypeScript toolchain (no Vite, bun, vitest, biome) and no IPC — the UI calls the backend functions directly.
 - The window is frameless with a custom in-app title bar (drag to move, minimize/maximize/close) instead of the native window toolbar.
@@ -17,7 +17,9 @@ DevWP was previously a Tauri app (Rust backend + React/TypeScript renderer). It 
 - All fonts are embedded in the binary (no external asset loading, identical behaviour in dev and packaged builds).
 - Packaging uses [cargo-packager](https://github.com/crabnebula-dev/cargo-packager) instead of Tauri bundling.
 
-<img width="2770" height="1856" alt="image" src="https://github.com/user-attachments/assets/10c22380-77e9-4702-b6a2-8b23dab4b064" />
+![DevWP sites list with Docker service status and per-site WordPress update counts](docs/screenshots/devwp-sites.png)
+
+![DevWP site detail with directory, URL, activity and WordPress update information](docs/screenshots/devwp-site-detail.png)
 
 ## Features
 
