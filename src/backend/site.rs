@@ -11,7 +11,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
-use tracing::{error, info};
+use tracing::{error, info, warn};
 
 static SITES_LOCK: Mutex<()> = Mutex::new(());
 
@@ -712,6 +712,7 @@ pub fn get_sites() -> Vec<Site> {
             return Vec::new();
         }
     };
+    let pruned = prune_invalid_sites(&mut sites);
     let webroot = get_webroot_from_settings();
     let mut discovered = false;
 
@@ -723,7 +724,8 @@ pub fn get_sites() -> Vec<Site> {
             }
 
             if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
-                if sites.iter().any(|s| s.name == name) {
+                // Hidden/tool directories (e.g. `.runtime`) are not sites.
+                if validate_site_name(name).is_err() || sites.iter().any(|s| s.name == name) {
                     continue;
                 }
 
@@ -743,12 +745,33 @@ pub fn get_sites() -> Vec<Site> {
     }
 
     // Persist only when the webroot scan found directories the state file
-    // does not know about — otherwise every UI refresh rewrites sites.json
-    // (extra IO and a wider race window against concurrent writers).
-    if discovered {
+    // does not know about (or dropped invalid entries) — otherwise every UI
+    // refresh rewrites sites.json (extra IO and a wider race window against
+    // concurrent writers).
+    if discovered || pruned {
         let _ = write_sites_unchecked(&sites);
     }
     sites
+}
+
+/// Drop entries whose name fails [`validate_site_name`]. Older builds
+/// auto-discovered every webroot directory, including hidden ones such as
+/// `.runtime`; edit/delete refuse such names, so they could never be removed
+/// from the list. Their directories are left untouched. Returns whether
+/// anything was dropped.
+fn prune_invalid_sites(sites: &mut Vec<Site>) -> bool {
+    let before = sites.len();
+    sites.retain(|site| {
+        let valid = validate_site_name(&site.name).is_ok();
+        if !valid {
+            warn!(
+                "Dropping invalid site entry '{}' from sites.json",
+                site.name
+            );
+        }
+        valid
+    });
+    sites.len() != before
 }
 
 /// MariaDB database name for a site domain (`.` and `-` become `_`).
@@ -1430,6 +1453,25 @@ mod tests {
         assert!(validate_site_name("a..b").is_err());
         assert!(validate_site_name(".hidden").is_err());
         assert!(validate_site_name("example..test").is_err());
+    }
+
+    #[test]
+    fn prune_invalid_sites_drops_hidden_directories() {
+        let site = |name: &str| Site {
+            name: name.to_string(),
+            path: format!("/www/{name}"),
+            url: format!("https://{name}"),
+            status: SiteStatus::Active,
+            aliases: None,
+            web_root: None,
+            multisite: None,
+            php_worker: None,
+        };
+        let mut sites = vec![site("a.test"), site(".runtime"), site("b.test")];
+        assert!(prune_invalid_sites(&mut sites));
+        let names: Vec<&str> = sites.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["a.test", "b.test"]);
+        assert!(!prune_invalid_sites(&mut sites));
     }
 
     #[test]
