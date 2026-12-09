@@ -11,7 +11,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
-use tracing::info;
+use tracing::{error, info};
 
 static SITES_LOCK: Mutex<()> = Mutex::new(());
 
@@ -1081,6 +1081,63 @@ pub fn reconcile_site_configs() -> Result<usize, String> {
     Ok(written)
 }
 
+/// Host path of the site root a generated per-site Caddy config serves (its
+/// `root * /src/www/...` directive mapped onto `webroot`). `None` for files
+/// without such a directive (e.g. `00-placeholder.caddy`).
+fn caddy_config_host_root(config: &str, webroot: &Path) -> Option<PathBuf> {
+    let root = config
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("root * "))?
+        .trim();
+    let relative = root.strip_prefix(&format!("{DOCKER_SITE_ROOT_PATH}/"))?;
+    Some(webroot.join(relative))
+}
+
+/// Remove generated per-site Caddy configs (and their worker scripts) whose
+/// site root no longer exists on the host, e.g. a site directory deleted
+/// outside DevWP. Caddy refuses the whole config when any `php_server` root
+/// is missing, so one stale file keeps the web container from starting.
+/// [`reconcile_site_configs`] regenerates the config once the directory is
+/// back. Returns the names of the removed configs.
+pub fn disable_orphaned_site_configs() -> Vec<String> {
+    let Ok(entries) = fs::read_dir(caddy_sites_enabled_path()) else {
+        return Vec::new();
+    };
+    let webroot = get_webroot_from_settings();
+    let mut disabled = Vec::new();
+    for path in entries.flatten().map(|entry| entry.path()) {
+        if path.extension().and_then(|ext| ext.to_str()) != Some("caddy") {
+            continue;
+        }
+        let Some(name) = path.file_stem().and_then(|stem| stem.to_str()) else {
+            continue;
+        };
+        let Some(root) = fs::read_to_string(&path)
+            .ok()
+            .and_then(|config| caddy_config_host_root(&config, &webroot))
+        else {
+            continue;
+        };
+        if root.is_dir() {
+            continue;
+        }
+        if let Err(e) = fs::remove_file(&path) {
+            error!(
+                "Failed to remove stale Caddy config {}: {e}",
+                path.display()
+            );
+            continue;
+        }
+        remove_worker_script(name);
+        info!(
+            "Removed Caddy config for {name}: {} does not exist",
+            root.display()
+        );
+        disabled.push(name.to_string());
+    }
+    disabled
+}
+
 pub fn create_site(site: SiteCreateRequest) -> Result<(), String> {
     // The domain, web root and aliases flow into filesystem paths, Caddy
     // config and SQL — validate everything up front, never trust the UI.
@@ -1577,6 +1634,24 @@ mod tests {
         assert!(config.contains("root * /src/www/example.test"));
         assert!(config.contains("php_server {\n\t\troot /src/www/example.test"));
         assert!(!config.contains("worker"), "classic site has no worker");
+    }
+
+    #[test]
+    fn caddy_config_host_root_maps_container_root_onto_webroot() {
+        let webroot = Path::new("/home/user/www");
+        let classic = render_caddy_config("gone.test", None, None, None, false).expect("render");
+        assert_eq!(
+            caddy_config_host_root(&classic, webroot),
+            Some(webroot.join("gone.test"))
+        );
+        let nested =
+            render_caddy_config("shop.test", None, Some("public"), None, false).expect("render");
+        assert_eq!(
+            caddy_config_host_root(&nested, webroot),
+            Some(webroot.join("shop.test/public"))
+        );
+        let placeholder = "# Keeps the import glob non-empty.\n";
+        assert_eq!(caddy_config_host_root(placeholder, webroot), None);
     }
 
     #[test]
