@@ -121,6 +121,7 @@ pub fn ComposerModal(site: Rc<Site>, on_close: EventHandler<()>) -> Element {
             } else if is_loading && !has_output {
                 div { class: "flex justify-center items-center gap-3 py-6",
                     Spinner {
+                        inline: true,
                         svg_class: "size-6 text-accent",
                         title: "Running composer update...",
                     }

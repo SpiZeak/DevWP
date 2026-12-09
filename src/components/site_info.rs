@@ -73,7 +73,7 @@ pub fn SiteInfo(
                     h3 { class: "font-semibold text-seasalt text-lg truncate max-w-[300px]", "{site.name}" }
                     if is_provisioning {
                         div { class: "flex items-center gap-1.5",
-                            Spinner { svg_class: "size-3", title: "Site is being provisioned" }
+                            Spinner { inline: true, svg_class: "size-3", title: "Site is being provisioned" }
                             span { class: "font-medium text-amber text-xs", "Provisioning" }
                         }
                     }
@@ -242,7 +242,7 @@ fn ActivityDetails(
     let body = match &activity {
         None => rsx! {
             div { class: "flex items-center gap-2 bg-sunken px-3 py-2 rounded-md",
-                Spinner { svg_class: "size-3" }
+                Spinner { inline: true, svg_class: "size-3" }
                 span { class: "text-muted text-sm", "Checking activity…" }
             }
         },

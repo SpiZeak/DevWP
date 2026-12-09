@@ -53,7 +53,7 @@ pub fn SiteItem(
                         }
                         if is_provisioning {
                             div { class: "flex items-center gap-1.5",
-                                Spinner { svg_class: "size-3", title: "Site is being provisioned" }
+                                Spinner { inline: true, svg_class: "size-3", title: "Site is being provisioned" }
                                 span { class: "font-medium text-amber text-xs", "Provisioning" }
                             }
                         }
@@ -147,7 +147,7 @@ fn ActivityLabel(activity: Option<SiteActivity>) -> Element {
     let Some(activity) = activity else {
         return rsx! {
             span { class: "text-faint", "·" }
-            Spinner { svg_class: "size-3 shrink-0", title: "Checking last activity…" }
+            Spinner { inline: true, svg_class: "size-3", title: "Checking last activity…" }
         };
     };
     let now = std::time::SystemTime::now();

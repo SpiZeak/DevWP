@@ -329,7 +329,7 @@ pub fn WpCliModal(site: Rc<Site>, on_close: EventHandler<()>) -> Element {
                                 title: "Show this run's output",
                                 onclick: move |_| *focused_job.write() = Some(job_id),
                                 if job_running {
-                                    Spinner { svg_class: "size-3 shrink-0 text-accent", title: "Run in progress" }
+                                    Spinner { inline: true, svg_class: "size-3 text-accent", title: "Run in progress" }
                                 } else if job_success {
                                     span { class: "shrink-0 text-emerald text-xs", "✓" }
                                 } else {

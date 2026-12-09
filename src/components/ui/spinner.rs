@@ -5,11 +5,17 @@ pub fn Spinner(
     #[props(optional)] class: Option<&'static str>,
     #[props(optional)] svg_class: Option<&'static str>,
     #[props(optional)] title: Option<&'static str>,
+    /// Size to the icon and sit in the text flow (e.g. beside a label)
+    /// instead of filling and centering in the available width.
+    #[props(default)]
+    inline: bool,
 ) -> Element {
-    let class = format!(
-        "place-items-center grid rounded-lg w-full {}",
-        class.unwrap_or_default()
-    );
+    let layout = if inline {
+        "inline-grid shrink-0"
+    } else {
+        "grid rounded-lg w-full"
+    };
+    let class = format!("place-items-center {layout} {}", class.unwrap_or_default());
     let svg_class = format!("text-faint animate-spin {}", svg_class.unwrap_or("size-10"));
     let title_text = title.unwrap_or("Loading");
     rsx! {

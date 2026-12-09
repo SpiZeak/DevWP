@@ -115,7 +115,7 @@ pub fn SettingsModal(is_open: bool, on_close: EventHandler<()>) -> Element {
                             disabled: !has_changes || is_saving,
                             onclick: move |_ev: MouseEvent| handle_save.call(()),
                             if is_saving {
-                                Spinner { svg_class: "size-4" }
+                                Spinner { inline: true, svg_class: "size-4" }
                             }
                             if is_saving { "Saving..." } else { "Save Settings" }
                         }
