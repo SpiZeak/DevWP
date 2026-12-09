@@ -1,0 +1,57 @@
+name: Sync Repository Metadata
+
+# Keeps the GitHub "About" description and topics in step with Cargo.toml
+# (`package.description` and `package.metadata.github.topics`), so they are
+# edited in the repo instead of by hand in the repository settings.
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'Cargo.toml'
+      - '.github/workflows/repo-metadata.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      # Editing repository settings needs the Administration permission, which
+      # GITHUB_TOKEN cannot be granted: a fine-grained PAT scoped to this repo
+      # with "Administration: Read and write" is stored as REPO_METADATA_TOKEN.
+      - name: Push description and topics to GitHub
+        env:
+          GH_TOKEN: ${{ secrets.REPO_METADATA_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::REPO_METADATA_TOKEN is not set; repository metadata was not synced."
+            exit 0
+          fi
+
+          python3 - <<'EOF'
+          import json, tomllib
+          with open("Cargo.toml", "rb") as f:
+              pkg = tomllib.load(f)["package"]
+          topics = pkg.get("metadata", {}).get("github", {}).get("topics", [])
+          with open("description.json", "w") as f:
+              json.dump({"description": pkg["description"]}, f)
+          with open("topics.json", "w") as f:
+              json.dump({"names": topics}, f)
+          EOF
+
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY" --input description.json > /dev/null
+          gh api -X PUT "repos/$GITHUB_REPOSITORY/topics" --input topics.json > /dev/null
+
+          {
+            echo "### Repository metadata synced"
+            echo
+            echo "**Description:** $(jq -r .description description.json)"
+            echo
+            echo "**Topics:** $(jq -r '.names | join(", ")' topics.json)"
+          } >> "$GITHUB_STEP_SUMMARY"
