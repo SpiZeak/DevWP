@@ -125,6 +125,8 @@ State files live in `.devwp-tauri/` (sites.json, settings.json); the webroot def
 - Windows: `devwp_<version>_x64-setup.exe`, `devwp_<version>_x64_en-US.msi`
 - macOS: `DevWP_<version>_aarch64.dmg`, `DevWP_<version>_x86_64.dmg`
 
+On Linux, run `scripts/fix-apprun-permissions.sh` before `cargo packager --release`: cargo-packager 0.11.8 caches `AppRun` without group/other execute bits, which [appimagetool rejects](https://github.com/crabnebula-dev/cargo-packager/issues/492).
+
 ## Usage
 
 ### Command Line

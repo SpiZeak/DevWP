@@ -49,6 +49,13 @@ jobs:
         run: cargo install cargo-packager --locked
         timeout-minutes: 20
 
+      # cargo-packager 0.11.8 caches AppRun with mode 0764, which `cp` turns
+      # into 0744 under the runner's 0022 umask; appimagetool rejects that.
+      # See https://github.com/crabnebula-dev/cargo-packager/issues/492.
+      - name: Fix AppImage AppRun permissions
+        if: startsWith(matrix.platform, 'ubuntu-')
+        run: ./scripts/fix-apprun-permissions.sh
+
       - name: Package application
         env:
           APPIMAGE_EXTRACT_AND_RUN: 1
