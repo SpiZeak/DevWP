@@ -13,7 +13,6 @@ use crate::components::ui::{Icon, Spinner};
 use crate::state;
 use dioxus::prelude::*;
 use futures_util::stream::{self, StreamExt};
-use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 /// Sites checked at once: each check boots WordPress several times and
@@ -30,16 +29,6 @@ pub fn stack_ready(containers: &[Container]) -> bool {
                 && !matches!(c.health.as_deref(), Some("starting" | "unhealthy"))
         })
     })
-}
-
-/// `(finished, total)` over all known checks while any is queued or running;
-/// `None` when nothing is in flight.
-pub fn check_run_progress(checks: &HashMap<String, WpUpdateCheck>) -> Option<(usize, usize)> {
-    let in_flight = checks
-        .values()
-        .filter(|c| matches!(c, WpUpdateCheck::Queued | WpUpdateCheck::Checking(_)))
-        .count();
-    (in_flight > 0).then(|| (checks.len() - in_flight, checks.len()))
 }
 
 /// Check every site that has no result yet (or whose last check failed) in
@@ -137,7 +126,7 @@ pub fn WpUpdatesBadge(check: Option<WpUpdateCheck>) -> Element {
             let total = updates.total();
             rsx! {
                 span {
-                    class: "flex items-center gap-1 bg-accent/15 px-2 py-0.5 rounded-full font-medium text-accent text-xs",
+                    class: "flex items-center gap-1 font-medium text-accent text-xs",
                     title: "Updates available: {summary}",
                     Icon { content: "\u{f06b0}", class: "text-sm" }
                     "{total}"
@@ -222,7 +211,7 @@ pub fn WpUpdatesSection(check: Option<WpUpdateCheck>) -> Element {
             update_table(
                 &progress.partial,
                 Some(rsx! {
-                    Spinner { svg_class: "size-3" }
+                    Spinner { inline: true, svg_class: "size-3" }
                     span { "{label}…" }
                     span { class: "text-faint", "·" }
                     span { class: "font-mono text-faint",
@@ -351,25 +340,6 @@ mod tests {
             container(WEB_CONTAINER_NAME, ContainerState::Exited, None),
             db,
         ]));
-    }
-
-    #[test]
-    fn check_run_progress_counts_only_while_in_flight() {
-        let mut checks: HashMap<String, WpUpdateCheck> = HashMap::new();
-        assert_eq!(check_run_progress(&checks), None);
-        checks.insert("a".into(), WpUpdateCheck::Done(WpUpdates::default()));
-        checks.insert("b".into(), WpUpdateCheck::Failed("x".into()));
-        assert_eq!(check_run_progress(&checks), None);
-        checks.insert("c".into(), WpUpdateCheck::Queued);
-        checks.insert(
-            "d".into(),
-            WpUpdateCheck::Checking(WpUpdateProgress {
-                step: 2,
-                started: Instant::now(),
-                partial: WpUpdates::default(),
-            }),
-        );
-        assert_eq!(check_run_progress(&checks), Some((2, 4)));
     }
 
     #[test]

@@ -8,6 +8,7 @@ pub mod settings;
 pub mod site_info;
 pub mod site_item;
 pub mod site_list;
+pub mod site_toolbar;
 pub mod title_bar;
 pub mod transfer;
 pub mod ui;
@@ -30,7 +31,5 @@ pub use title_bar::TitleBar;
 pub use transfer::{start_site_export, start_site_import, TransferModal};
 pub use versions::Versions;
 pub use wp_cli::WpCliModal;
-pub use wp_updates::{
-    check_run_progress, stack_ready, start_wp_update_checks, WpUpdatesBadge, WpUpdatesSection,
-};
+pub use wp_updates::{stack_ready, start_wp_update_checks, WpUpdatesBadge, WpUpdatesSection};
 pub use xdebug_switch::XdebugSwitch;

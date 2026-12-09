@@ -3,14 +3,18 @@ use crate::backend::site::{self, Site, SiteCreateRequest, SiteStatus, SiteUpdate
 use crate::backend::system;
 use crate::backend::utils::NotificationType;
 use crate::backend::wp_cli::WpUpdateCheck;
+use crate::components::site_toolbar::{
+    save_filter, save_sort_mode, saved_filter, saved_sort_mode, FilterCounts, SiteFilter,
+    SiteToolbar, SortMode,
+};
 use crate::components::transfer::{
     is_site_archive, start_database_dump, start_site_export, start_site_export_then_delete,
     start_site_import,
 };
 use crate::components::ui::{Icon, Spinner};
 use crate::components::{
-    check_run_progress, stack_ready, start_wp_update_checks, ComposerModal, CreateSiteModal,
-    EditSiteData, EditSiteModal, SiteInfo, SiteItem, WpCliModal,
+    stack_ready, start_wp_update_checks, ComposerModal, CreateSiteModal, EditSiteData,
+    EditSiteModal, SiteInfo, SiteItem, WpCliModal,
 };
 use crate::state;
 use dioxus::prelude::*;
@@ -48,52 +52,6 @@ async fn refresh_activity(targets: Vec<(String, String)>) {
             }
         })
         .await;
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum SortMode {
-    Name,
-    RecentlyActive,
-    LeastActive,
-    MostUpdates,
-    UnsavedWork,
-}
-
-impl SortMode {
-    const ALL: [SortMode; 5] = [
-        SortMode::Name,
-        SortMode::RecentlyActive,
-        SortMode::LeastActive,
-        SortMode::MostUpdates,
-        SortMode::UnsavedWork,
-    ];
-
-    fn id(self) -> &'static str {
-        match self {
-            SortMode::Name => "name",
-            SortMode::RecentlyActive => "recent",
-            SortMode::LeastActive => "least-active",
-            SortMode::MostUpdates => "updates",
-            SortMode::UnsavedWork => "unsaved",
-        }
-    }
-
-    fn label(self) -> &'static str {
-        match self {
-            SortMode::Name => "Name",
-            SortMode::RecentlyActive => "Recently active",
-            SortMode::LeastActive => "Least recently active",
-            SortMode::MostUpdates => "Most WP updates",
-            SortMode::UnsavedWork => "Most unsaved git work",
-        }
-    }
-
-    fn from_id(id: &str) -> Self {
-        Self::ALL
-            .into_iter()
-            .find(|mode| mode.id() == id)
-            .unwrap_or(SortMode::Name)
-    }
 }
 
 /// Order two settled sites for `mode`, ties broken by name. Sites whose
@@ -140,15 +98,6 @@ fn compare_sites(
         }
     };
     by_mode.then_with(|| a.name.cmp(&b.name))
-}
-
-/// Class for one segment of a segmented toggle.
-fn segment_class(active: bool) -> &'static str {
-    if active {
-        "bg-raised px-3 py-1 rounded text-seasalt text-sm whitespace-nowrap transition-colors cursor-pointer"
-    } else {
-        "bg-transparent px-3 py-1 rounded text-muted hover:text-seasalt text-sm whitespace-nowrap transition-colors cursor-pointer"
-    }
 }
 
 fn confirm_delete(name: &str) -> bool {
@@ -200,8 +149,8 @@ pub fn SiteList() -> Element {
     let mut edit_site_site = use_signal(|| None::<Rc<Site>>);
     let mut selected_site = use_signal(|| None::<Rc<Site>>);
     let mut search_query = use_signal(String::new);
-    let mut sort_mode = use_signal(|| SortMode::Name);
-    let mut inactive_only = use_signal(|| false);
+    let mut sort_mode = use_signal(saved_sort_mode);
+    let mut site_filter = use_signal(saved_filter);
 
     let fetch_sites = move || {
         state::set_sites_loading(true);
@@ -269,9 +218,30 @@ pub fn SiteList() -> Element {
             .get(&s.name)
             .is_some_and(|a| a.is_removable(now))
     };
-    let removable_count = sites.read().iter().filter(|s| is_removable(s)).count();
+    let has_updates = |s: &Site| matches!(updates_map.get(&s.name), Some(WpUpdateCheck::Done(u)) if u.total() > 0);
+    let has_unsaved = |s: &Site| {
+        activity_map
+            .get(&s.name)
+            .is_some_and(|a| a.unsaved_work_count() > 0)
+    };
+    let matches_filter = |filter: SiteFilter, s: &Site| match filter {
+        SiteFilter::All => true,
+        SiteFilter::Inactive => is_removable(s),
+        SiteFilter::Updates => has_updates(s),
+        SiteFilter::Unsaved => has_unsaved(s),
+    };
+    let filter_counts = {
+        let all = sites.read();
+        let count = |filter: SiteFilter| all.iter().filter(|s| matches_filter(filter, s)).count();
+        FilterCounts {
+            all: all.len(),
+            inactive: count(SiteFilter::Inactive),
+            updates: count(SiteFilter::Updates),
+            unsaved: count(SiteFilter::Unsaved),
+        }
+    };
     let sort = *sort_mode.read();
-    let only_inactive = *inactive_only.read();
+    let filter = *site_filter.read();
 
     let q = query.trim().to_lowercase();
     let mut filtered_sites: Vec<Rc<Site>> = sites
@@ -283,7 +253,7 @@ pub fn SiteList() -> Element {
                 || s.path.to_lowercase().contains(&q)
                 || s.url.to_lowercase().contains(&q)
         })
-        .filter(|s| !only_inactive || is_removable(s))
+        .filter(|s| matches_filter(filter, s))
         .cloned()
         .collect();
     // Provisioning placeholders stay on top so a new site is visible at once.
@@ -293,8 +263,45 @@ pub fn SiteList() -> Element {
             .cmp(&settled(b))
             .then_with(|| compare_sites(sort, &activity_map, &updates_map, a, b))
     });
-    let is_filtering = !q.is_empty() || only_inactive;
-    let update_run = check_run_progress(&updates_map);
+    let is_filtering = !q.is_empty() || filter != SiteFilter::All;
+    let (empty_icon, empty_title, empty_text) = if !q.is_empty() {
+        (
+            "\u{f0349}",
+            "No sites found".to_string(),
+            if filter == SiteFilter::All {
+                format!("No sites match \"{query}\". Try a different search term.")
+            } else {
+                format!(
+                    "No sites match \"{query}\" with the filter \"{}\".",
+                    filter.label()
+                )
+            },
+        )
+    } else {
+        match filter {
+            SiteFilter::All => (
+                "\u{f0328}",
+                "No sites yet".to_string(),
+                "Create your first WordPress development site to get started".to_string(),
+            ),
+            SiteFilter::Inactive => (
+                "\u{f0150}",
+                "No inactive sites".to_string(),
+                "No site has been untouched for over 6 months with nothing unsaved in git."
+                    .to_string(),
+            ),
+            SiteFilter::Updates => (
+                "\u{f06b0}",
+                "No WordPress updates".to_string(),
+                "Every checked site is up to date.".to_string(),
+            ),
+            SiteFilter::Unsaved => (
+                "\u{f02a2}",
+                "No unsaved git work".to_string(),
+                "Every git repository is committed and pushed.".to_string(),
+            ),
+        }
+    };
     let selected_updates = selected
         .as_ref()
         .and_then(|s| updates_map.get(&s.name).cloned());
@@ -385,25 +392,22 @@ pub fn SiteList() -> Element {
                 div { class: "flex items-center gap-2.5",
                     h3 { class: "font-semibold text-seasalt text-lg", "Sites" }
                     if !sites.read().is_empty() {
-                        span { class: "bg-sunken px-2.5 py-0.5 rounded-full text-muted text-xs",
-                            if is_filtering {
+                        if is_filtering {
+                            button {
+                                "type": "button",
+                                class: "group flex items-center gap-1 bg-sunken px-2.5 py-0.5 rounded-full text-accent text-xs cursor-pointer",
+                                title: "Showing {filtered_sites.len()} of {sites.read().len()} sites. Click to clear search and filter",
+                                onclick: move |_| {
+                                    search_query.set(String::new());
+                                    site_filter.set(SiteFilter::All);
+                                    save_filter(SiteFilter::All);
+                                },
                                 "{filtered_sites.len()}/{sites.read().len()}"
-                            } else {
-                                "{sites.read().len()}"
+                                Icon { content: "\u{f0156}", class: "text-faint group-hover:text-accent text-sm transition-colors" }
                             }
-                        }
-                    }
-                    if let Some((finished, total)) = update_run {
-                        div {
-                            class: "flex items-center gap-2 text-faint text-xs",
-                            title: "Checking WordPress updates: {finished} of {total} sites done",
-                            Spinner { svg_class: "size-3" }
-                            span { class: "font-mono", "WP updates {finished}/{total}" }
-                            div { class: "bg-sunken rounded-full w-16 h-1 overflow-hidden",
-                                div {
-                                    class: "bg-accent h-full transition-all duration-500",
-                                    style: "width: {finished * 100 / total.max(1)}%",
-                                }
+                        } else {
+                            span { class: "bg-sunken px-2.5 py-0.5 rounded-full text-muted text-xs",
+                                "{sites.read().len()}"
                             }
                         }
                     }
@@ -484,64 +488,20 @@ pub fn SiteList() -> Element {
             } else {
                 { rsx! {
                     if !sites.read().is_empty() {
-                        div { class: "flex items-center gap-2 mb-4",
-                            div { class: "relative flex-1 min-w-0",
-                                Icon { content: "\u{f0349}", class: "top-1/2 left-3 absolute text-muted text-lg -translate-y-1/2 transform" }
-                                input {
-                                    "type": "text",
-                                    value: {query.clone()},
-                                    "aria-label": "Search sites",
-                                    placeholder: "Search sites by name, path, or URL...",
-                                    class: "bg-sunken py-2 pr-4 pl-9 border border-border focus:border-accent rounded-md focus:outline-none w-full text-seasalt transition-colors placeholder:text-faint",
-                                    oninput: move |ev| {
-                                        *search_query.write() = ev.value();
-                                    },
-                                }
-                                if !query.is_empty() {
-                                    button {
-                                        class: "top-1/2 right-3 absolute text-muted hover:text-seasalt transition-colors -translate-y-1/2 transform",
-                                        title: "Clear search",
-                                        "type": "button",
-                                        onclick: move |_| {
-                                            *search_query.write() = String::new();
-                                        },
-                                        Icon { content: "\u{f0156}", class: "text-lg" }
-                                    }
-                                }
-                            }
-                            select {
-                                class: "bg-sunken px-2 py-1.5 border border-border focus:border-accent rounded-md focus:outline-none text-seasalt text-sm transition-colors cursor-pointer shrink-0",
-                                "aria-label": "Sort sites",
-                                title: "Sort sites",
-                                onchange: move |ev| *sort_mode.write() = SortMode::from_id(&ev.value()),
-                                for mode in SortMode::ALL {
-                                    option {
-                                        key: "{mode.id()}",
-                                        value: mode.id(),
-                                        selected: mode == sort,
-                                        {mode.label()}
-                                    }
-                                }
-                            }
-                            div {
-                                class: "flex gap-0.5 bg-sunken p-0.5 border border-border rounded-md shrink-0",
-                                role: "group",
-                                "aria-label": "Filter sites",
-                                button {
-                                    "type": "button",
-                                    class: segment_class(!only_inactive),
-                                    onclick: move |_| *inactive_only.write() = false,
-                                    "All"
-                                }
-                                button {
-                                    "type": "button",
-                                    class: segment_class(only_inactive),
-                                    title: "Sites untouched for over 6 months with nothing unsaved in git",
-                                    onclick: move |_| *inactive_only.write() = true,
-                                    "Inactive "
-                                    span { class: if removable_count > 0 { "text-crimson" } else { "text-faint" }, "{removable_count}" }
-                                }
-                            }
+                        SiteToolbar {
+                            query: query.clone(),
+                            on_query: move |value: String| search_query.set(value),
+                            sort: sort,
+                            on_sort: move |mode: SortMode| {
+                                sort_mode.set(mode);
+                                save_sort_mode(mode);
+                            },
+                            filter: filter,
+                            on_filter: move |next: SiteFilter| {
+                                site_filter.set(next);
+                                save_filter(next);
+                            },
+                            counts: filter_counts,
                         }
                     }
                     div { class: "relative",
@@ -556,36 +516,25 @@ pub fn SiteList() -> Element {
                                     }
                                 } else if filtered_sites.is_empty() {
                                     li { class: "flex flex-col justify-center items-center px-6 py-16 text-center",
-                                        Icon { content: Some(if !q.is_empty() { "\u{f0349}" } else if only_inactive { "\u{f0150}" } else { "\u{f0328}" }), class: "text-faint text-3xl" }
-                                        h4 { class: "mt-4 mb-1 font-medium text-seasalt text-base",
-                                            if !q.is_empty() { "No sites found" } else if only_inactive { "No inactive sites" } else { "No sites yet" }
-                                        }
-                                        p { class: "max-w-xs text-muted text-sm",
-                                            if !q.is_empty() {
-                                                "No sites match \"{query}\". Try a different search term."
-                                            } else if only_inactive {
-                                                "No site has been untouched for over 6 months with nothing unsaved in git."
-                                            } else {
-                                                "Create your first WordPress development site to get started"
-                                            }
-                                        }
-                                        if !q.is_empty() {
+                                        Icon { content: empty_icon, class: "text-faint text-3xl" }
+                                        h4 { class: "mt-4 mb-1 font-medium text-seasalt text-base", "{empty_title}" }
+                                        p { class: "max-w-xs text-muted text-sm", "{empty_text}" }
+                                        if is_filtering {
                                             button {
                                                 "type": "button",
                                                 class: "mt-3 text-accent hover:text-accent-hover text-sm transition-colors cursor-pointer",
                                                 onclick: move |_| {
-                                                    *search_query.write() = String::new();
+                                                    search_query.set(String::new());
+                                                    site_filter.set(SiteFilter::All);
+                                                    save_filter(SiteFilter::All);
                                                 },
-                                                "Clear search"
-                                            }
-                                        } else if only_inactive {
-                                            button {
-                                                "type": "button",
-                                                class: "mt-3 text-accent hover:text-accent-hover text-sm transition-colors cursor-pointer",
-                                                onclick: move |_| {
-                                                    *inactive_only.write() = false;
-                                                },
-                                                "Show all sites"
+                                                if !q.is_empty() && filter != SiteFilter::All {
+                                                    "Clear search and filter"
+                                                } else if !q.is_empty() {
+                                                    "Clear search"
+                                                } else {
+                                                    "Show all sites"
+                                                }
                                             }
                                         }
                                     }
@@ -792,13 +741,5 @@ mod tests {
             sorted(SortMode::UnsavedWork, &activity, &updates),
             ["c", "a", "b", "d"]
         );
-    }
-
-    #[test]
-    fn sort_mode_ids_round_trip() {
-        for mode in SortMode::ALL {
-            assert_eq!(SortMode::from_id(mode.id()), mode);
-        }
-        assert_eq!(SortMode::from_id("bogus"), SortMode::Name);
     }
 }
