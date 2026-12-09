@@ -13,6 +13,7 @@ pub mod transfer;
 pub mod ui;
 pub mod versions;
 pub mod wp_cli;
+pub mod wp_updates;
 pub mod xdebug_switch;
 
 pub use brand_logo::BrandLogo;
@@ -29,4 +30,7 @@ pub use title_bar::TitleBar;
 pub use transfer::{start_site_export, start_site_import, TransferModal};
 pub use versions::Versions;
 pub use wp_cli::WpCliModal;
+pub use wp_updates::{
+    check_run_progress, stack_ready, start_wp_update_checks, WpUpdatesBadge, WpUpdatesSection,
+};
 pub use xdebug_switch::XdebugSwitch;

@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 pub const WP_CLI_ERROR_REPORTING: &str = "error_reporting=E_ALL & ~E_DEPRECATED & ~E_WARNING";
 /// The FrankenPHP web container that runs WP-CLI/composer execs (the old
@@ -270,6 +271,249 @@ pub async fn run_composer_update(site: Site) -> Result<serde_json::Value, String
             "error": error
         }))
     }
+}
+
+/// A plugin with a newer version on offer.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PluginUpdate {
+    pub name: String,
+    pub version: String,
+    pub update: String,
+}
+
+/// A language pack with an update on offer.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TranslationUpdate {
+    /// Plugin slug, or `None` for WordPress core.
+    pub plugin: Option<String>,
+    pub language: String,
+}
+
+/// WordPress core, plugin and translation updates, as WP-CLI reports them.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct WpUpdates {
+    /// Installed core version.
+    pub version: String,
+    /// Newer core versions on offer (usually zero or one).
+    pub core: Vec<String>,
+    pub plugins: Vec<PluginUpdate>,
+    pub translations: Vec<TranslationUpdate>,
+}
+
+impl WpUpdates {
+    pub fn total(&self) -> usize {
+        self.core.len() + self.plugins.len() + self.translations.len()
+    }
+
+    /// Short breakdown, e.g. "WordPress 6.9 · 2 plugins · 1 translation".
+    pub fn summary(&self) -> String {
+        let count = |n: usize, unit: &str| match n {
+            0 => None,
+            1 => Some(format!("1 {unit}")),
+            n => Some(format!("{n} {unit}s")),
+        };
+        let parts: Vec<String> = [
+            self.core.first().map(|v| format!("WordPress {v}")),
+            count(self.plugins.len(), "plugin"),
+            count(self.translations.len(), "translation"),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
+        if parts.is_empty() {
+            "Up to date".to_string()
+        } else {
+            parts.join(" · ")
+        }
+    }
+}
+
+/// What each WP-CLI call of [`check_wp_updates`] looks up, in call order;
+/// [`WpUpdateProgress::step`] indexes this.
+pub const WP_UPDATE_STEPS: [&str; 5] = [
+    "WordPress version",
+    "core updates",
+    "plugin updates",
+    "core translations",
+    "plugin translations",
+];
+
+/// A running update check: the step in progress and what earlier steps found.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WpUpdateProgress {
+    /// Index into [`WP_UPDATE_STEPS`] of the call now running.
+    pub step: usize,
+    pub started: Instant,
+    /// Results of the steps before `step`.
+    pub partial: WpUpdates,
+}
+
+/// State of a site's WordPress update check (in memory only).
+#[derive(Debug, Clone, PartialEq)]
+pub enum WpUpdateCheck {
+    /// Waiting for a free check slot.
+    Queued,
+    Checking(WpUpdateProgress),
+    Done(WpUpdates),
+    Failed(String),
+}
+
+#[derive(Deserialize)]
+struct CoreUpdateRow {
+    version: String,
+}
+
+#[derive(Deserialize)]
+struct PluginUpdateRow {
+    title: String,
+    version: String,
+    update_version: String,
+}
+
+#[derive(Deserialize)]
+struct CoreLanguageRow {
+    language: String,
+}
+
+#[derive(Deserialize)]
+struct PluginLanguageRow {
+    plugin: String,
+    language: String,
+}
+
+/// Report which WordPress core, plugin and translation updates are available
+/// for `site`, using WP-CLI's own read commands (no updates are installed).
+/// Like wp-admin, WP-CLI refreshes WordPress's cached update data while
+/// checking. `on_step` runs before each WP-CLI call with the step index
+/// (into [`WP_UPDATE_STEPS`]) and the results so far. Blocking (boots
+/// WordPress several times and calls api.wordpress.org); run from
+/// `spawn_blocking`.
+pub fn check_wp_updates(
+    site: &Site,
+    mut on_step: impl FnMut(usize, &WpUpdates),
+) -> Result<WpUpdates, String> {
+    let opts = ExecOptions {
+        working_dir: Some(container_work_dir(site)?),
+        env: Vec::new(),
+    };
+    let wp = |args: &[&str]| -> Result<String, String> {
+        let argv = wp_cli_argv(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>());
+        let cmd_refs: Vec<&str> = argv.iter().map(String::as_str).collect();
+        let output = exec_in_container(WEB_CONTAINER_NAME, &cmd_refs, &opts)?;
+        if output.success() {
+            Ok(output.stdout)
+        } else {
+            Err(wp_failure_reason(&output.stderr, &output.stdout))
+        }
+    };
+
+    let mut found = WpUpdates::default();
+
+    on_step(0, &found);
+    found.version = last_output_line(&wp(&["core", "version"])?)
+        .ok_or_else(|| "WP-CLI returned no WordPress version".to_string())?;
+
+    on_step(1, &found);
+    let core: Vec<CoreUpdateRow> =
+        parse_json_output(&wp(&["core", "check-update", "--format=json"])?)?;
+    for row in core {
+        if !found.core.contains(&row.version) {
+            found.core.push(row.version);
+        }
+    }
+
+    on_step(2, &found);
+    let plugins: Vec<PluginUpdateRow> = parse_json_output(&wp(&[
+        "plugin",
+        "list",
+        "--update=available",
+        "--fields=title,version,update_version",
+        "--format=json",
+    ])?)?;
+    found.plugins = plugins
+        .into_iter()
+        .map(|p| PluginUpdate {
+            name: p.title,
+            version: p.version,
+            update: p.update_version,
+        })
+        .collect();
+
+    on_step(3, &found);
+    let core_languages: Vec<CoreLanguageRow> = parse_json_output(&wp(&[
+        "language",
+        "core",
+        "list",
+        "--update=available",
+        "--fields=language",
+        "--format=json",
+    ])?)?;
+    found
+        .translations
+        .extend(core_languages.into_iter().map(|l| TranslationUpdate {
+            plugin: None,
+            language: l.language,
+        }));
+
+    on_step(4, &found);
+    let plugin_languages: Vec<PluginLanguageRow> = parse_json_output(&wp(&[
+        "language",
+        "plugin",
+        "list",
+        "--all",
+        "--update=available",
+        "--fields=plugin,language",
+        "--format=json",
+    ])?)?;
+    found
+        .translations
+        .extend(plugin_languages.into_iter().map(|l| TranslationUpdate {
+            plugin: Some(l.plugin),
+            language: l.language,
+        }));
+
+    Ok(found)
+}
+
+/// Parse the JSON array WP-CLI printed with `--format=json`. Plugins may
+/// print notices or deprecations to stdout around it, so take the last line
+/// that looks like a JSON array.
+fn parse_json_output<T: serde::de::DeserializeOwned>(stdout: &str) -> Result<Vec<T>, String> {
+    let json = stdout
+        .lines()
+        .map(str::trim)
+        .rev()
+        .find(|line| line.starts_with('['))
+        .ok_or_else(|| "WP-CLI returned no JSON output".to_string())?;
+    serde_json::from_str(json).map_err(|e| format!("Unreadable WP-CLI output: {e}"))
+}
+
+/// Last line of output that is not PHP warning/deprecation noise.
+fn last_output_line(stdout: &str) -> Option<String> {
+    stdout
+        .lines()
+        .map(str::trim)
+        .rev()
+        .find(|line| !line.is_empty() && !is_php_noise_line(line))
+        .map(String::from)
+}
+
+/// The most useful line of a failed wp-cli run: its `Error:` line, else the
+/// last line that is not PHP warning/deprecation noise.
+fn wp_failure_reason(stderr: &str, stdout: &str) -> String {
+    let lines = || {
+        stderr
+            .lines()
+            .chain(stdout.lines())
+            .map(str::trim)
+            .filter(|line| !line.is_empty() && !is_php_noise_line(line))
+    };
+    lines()
+        .rev()
+        .find_map(|line| line.strip_prefix("Error:"))
+        .map(|reason| reason.trim().to_string())
+        .or_else(|| lines().next_back().map(String::from))
+        .unwrap_or_else(|| "WP-CLI failed with no output".to_string())
 }
 
 pub async fn run_wp_cli(request: WpCliRequest) -> Result<serde_json::Value, String> {
@@ -743,8 +987,10 @@ fn persist_history(history: &[WpCliHistoryEntry]) {
 mod tests {
     use super::{
         append_job_text, clamp_job_text, filter_php_noise, is_plugin_theme_mutation,
-        is_read_only_wp_command, job_outcome, parse_wp_command, push_history_entry, short_command,
-        PhpNoiseStreamFilter, WpCliHistoryEntry, MAX_HISTORY_ENTRIES, MAX_JOB_TEXT_CHARS,
+        is_read_only_wp_command, job_outcome, last_output_line, parse_json_output,
+        parse_wp_command, push_history_entry, short_command, wp_failure_reason, CoreUpdateRow,
+        PhpNoiseStreamFilter, PluginUpdate, PluginUpdateRow, TranslationUpdate, WpCliHistoryEntry,
+        WpUpdates, MAX_HISTORY_ENTRIES, MAX_JOB_TEXT_CHARS,
     };
 
     fn args(list: &[&str]) -> Vec<String> {
@@ -911,6 +1157,70 @@ mod tests {
         assert_eq!(filter.push("tail"), "");
         assert_eq!(filter.flush(), "tail");
         assert_eq!(filter.flush(), "");
+    }
+
+    #[test]
+    fn json_output_is_found_among_noise() {
+        let stdout = "Deprecated: something on line 70\n\n\
+            [{\"title\":\"Akismet\",\"version\":\"5.0\",\"update_version\":\"5.1\"}]\n";
+        let rows: Vec<PluginUpdateRow> = parse_json_output(stdout).expect("parses");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].title, "Akismet");
+        assert_eq!(rows[0].update_version, "5.1");
+
+        let empty: Vec<CoreUpdateRow> = parse_json_output("[]\n").expect("parses");
+        assert!(empty.is_empty());
+        assert!(parse_json_output::<CoreUpdateRow>("Deprecated: only noise\n").is_err());
+    }
+
+    #[test]
+    fn last_output_line_skips_noise() {
+        assert_eq!(
+            last_output_line("Deprecated: x\n7.2\n\n").as_deref(),
+            Some("7.2")
+        );
+        assert_eq!(last_output_line("Warning: x\n"), None);
+    }
+
+    #[test]
+    fn wp_updates_summary() {
+        let mut updates = WpUpdates {
+            version: "6.8".to_string(),
+            core: Vec::new(),
+            plugins: Vec::new(),
+            translations: Vec::new(),
+        };
+        assert_eq!(updates.total(), 0);
+        assert_eq!(updates.summary(), "Up to date");
+
+        updates.core.push("6.9".to_string());
+        updates.plugins.push(PluginUpdate {
+            name: "Akismet".to_string(),
+            version: "5.0".to_string(),
+            update: "5.1".to_string(),
+        });
+        updates.translations.push(TranslationUpdate {
+            plugin: None,
+            language: "sv_SE".to_string(),
+        });
+        assert_eq!(updates.total(), 3);
+        assert_eq!(
+            updates.summary(),
+            "WordPress 6.9 · 1 plugin · 1 translation"
+        );
+    }
+
+    #[test]
+    fn wp_failure_reason_prefers_error_line() {
+        let stderr = "Warning: The `wpmdb setting` command conflicts\n\
+            WordPress database error Table 'x.wp_blogs' doesn't exist\n\
+            Error: Site 'svc.test/' not found.\n";
+        assert_eq!(wp_failure_reason(stderr, ""), "Site 'svc.test/' not found.");
+        assert_eq!(
+            wp_failure_reason("Deprecated: x\nFatal: boom\n", ""),
+            "Fatal: boom"
+        );
+        assert_eq!(wp_failure_reason("", ""), "WP-CLI failed with no output");
     }
 
     #[test]

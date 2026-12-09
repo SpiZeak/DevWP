@@ -1,11 +1,18 @@
+use crate::backend::activity::{format_age_short, format_date, SiteActivity, Staleness};
 use crate::backend::site::{Site, SiteStatus};
+use crate::backend::wp_cli::WpUpdateCheck;
 use crate::components::ui::{Icon, Spinner};
+use crate::components::wp_updates::WpUpdatesBadge;
 use dioxus::prelude::*;
 use std::rc::Rc;
 
 #[component]
 pub fn SiteItem(
     site: Rc<Site>,
+    /// `None` while the background activity scan is still running.
+    activity: Option<SiteActivity>,
+    /// Latest WordPress update check, if one has run.
+    updates: Option<WpUpdateCheck>,
     on_open_url: EventHandler<String>,
     on_composer_update: EventHandler<Rc<Site>>,
     on_open_wp_cli: EventHandler<Rc<Site>>,
@@ -50,18 +57,24 @@ pub fn SiteItem(
                                 span { class: "font-medium text-amber text-xs", "Provisioning" }
                             }
                         }
+                        if !is_provisioning {
+                            WpUpdatesBadge { check: updates.clone() }
+                        }
                     }
                     div { class: "flex items-center gap-2 text-muted text-xs",
                         Icon { content: "\u{f024b}", class: "text-base" }
                         button {
                             "type": "button",
-                            class: "hover:text-accent text-left truncate transition-colors cursor-pointer",
+                            class: "min-w-0 hover:text-accent text-left truncate transition-colors cursor-pointer",
                             title: "Open folder in file manager",
                             onclick: move |ev: MouseEvent| {
                                 ev.stop_propagation();
                                 let _ = crate::backend::system::open_directory(&site_for_directory.path);
                             },
                             "{site.path}"
+                        }
+                        if !is_provisioning {
+                            ActivityLabel { activity: activity.clone() }
                         }
                     }
                 }
@@ -122,6 +135,55 @@ pub fn SiteItem(
                         Icon { content: "\u{f0493}", class: "text-xl" }
                     }
                 }
+            }
+        }
+    }
+}
+
+/// Compact "last active" marker for a site row: relative age colored by
+/// staleness, plus a warning dot when git holds unsaved work.
+#[component]
+fn ActivityLabel(activity: Option<SiteActivity>) -> Element {
+    let Some(activity) = activity else {
+        return rsx! {
+            span { class: "text-faint", "·" }
+            Spinner { svg_class: "size-3 shrink-0", title: "Checking last activity…" }
+        };
+    };
+    let now = std::time::SystemTime::now();
+    let Some(last_active) = activity.last_active() else {
+        return rsx! {
+            span { class: "text-faint", "·" }
+            span { class: "shrink-0 text-faint whitespace-nowrap", "no files" }
+        };
+    };
+    let staleness = activity.staleness(now);
+    let color = match staleness {
+        Staleness::Fresh => "text-muted",
+        Staleness::Aging => "text-amber",
+        Staleness::Stale => "text-crimson",
+    };
+    let age = format_age_short(last_active, now);
+    let date = format_date(last_active);
+    let unsaved = activity.unsaved_work_summary();
+    let unsaved_count = activity.unsaved_work_count();
+
+    rsx! {
+        span { class: "text-faint", "·" }
+        span {
+            class: "flex items-center gap-1 shrink-0 whitespace-nowrap {color}",
+            title: "Last activity {date}",
+            if staleness != Staleness::Fresh {
+                Icon { content: "\u{f0150}", class: "text-base" }
+            }
+            "{age}"
+        }
+        if let Some(summary) = unsaved {
+            span {
+                class: "flex items-center gap-1 shrink-0 whitespace-nowrap text-amber",
+                title: "{summary}",
+                Icon { content: "\u{f02a2}", class: "text-base" }
+                "{unsaved_count}"
             }
         }
     }

@@ -5,11 +5,12 @@
 //! in a `SyncSignal` so writes are safe from any thread. UI-only state stays
 //! in local `Signal`s inside the components.
 
+use crate::backend::activity::SiteActivity;
 use crate::backend::docker::{Container, DockerStatus, DockerStatusPayload, ServiceProgress};
 use crate::backend::site::Site;
 use crate::backend::transfer::SiteTransferJob;
 use crate::backend::utils::{NotificationPayload, NotificationType};
-use crate::backend::wp_cli::{WpCliHistoryEntry, WpCliJob, MAX_WP_CLI_JOBS};
+use crate::backend::wp_cli::{WpCliHistoryEntry, WpCliJob, WpUpdateCheck, MAX_WP_CLI_JOBS};
 use dioxus::prelude::*;
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -87,6 +88,11 @@ global_value!(
     false
 );
 sync_state!(sites_signal, Vec<Site>, Vec::new);
+// Last-activity data per site name, filled in by background scans after the
+// site list loads; a missing entry means the scan has not finished yet.
+sync_state!(site_activity_signal, HashMap<String, SiteActivity>, HashMap::new);
+// WordPress update checks per site name (run on demand; in memory only).
+sync_state!(wp_updates_signal, HashMap<String, WpUpdateCheck>, HashMap::new);
 // In-flight site export/import; `None` when idle. Written by the blocking
 // transfer workers, rendered as a modal.
 sync_state!(site_transfer_signal, Option<SiteTransferJob>, || None);
@@ -124,6 +130,8 @@ pub fn init_globals() {
     let _ = xdebug_enabled_signal();
     let _ = xdebug_toggling_signal();
     let _ = sites_signal();
+    let _ = site_activity_signal();
+    let _ = wp_updates_signal();
     let _ = site_transfer_signal();
     let _ = sites_loading_signal();
     let _ = wp_cli_history_signal();
@@ -319,6 +327,50 @@ pub fn sites() -> ReadableRef<'static, SyncSignal<Vec<Site>>, Vec<Site>> {
 pub fn set_sites(sites: Vec<Site>) {
     let mut sig = *sites_signal();
     *sig.write() = sites;
+}
+
+pub fn site_activity(
+) -> ReadableRef<'static, SyncSignal<HashMap<String, SiteActivity>>, HashMap<String, SiteActivity>>
+{
+    site_activity_signal().read()
+}
+
+pub fn set_site_activity(name: String, activity: SiteActivity) {
+    let mut sig = *site_activity_signal();
+    sig.write().insert(name, activity);
+}
+
+/// Drop activity entries for sites that no longer exist.
+pub fn retain_site_activity(names: &[String]) {
+    let mut sig = *site_activity_signal();
+    sig.write().retain(|name, _| names.contains(name));
+}
+
+pub fn wp_updates(
+) -> ReadableRef<'static, SyncSignal<HashMap<String, WpUpdateCheck>>, HashMap<String, WpUpdateCheck>>
+{
+    wp_updates_signal().read()
+}
+
+pub fn set_wp_update_check(name: String, check: WpUpdateCheck) {
+    let mut sig = *wp_updates_signal();
+    sig.write().insert(name, check);
+}
+
+/// Update a running check, unless its site was dropped (deleted) meanwhile.
+pub fn update_wp_update_check(name: &str, check: WpUpdateCheck) {
+    let mut sig = *wp_updates_signal();
+    if sig.peek().contains_key(name) {
+        sig.write().insert(name.to_string(), check);
+    }
+}
+
+/// Drop update checks for sites that no longer exist.
+pub fn retain_wp_updates(names: &[String]) {
+    let mut sig = *wp_updates_signal();
+    if sig.peek().keys().any(|name| !names.contains(name)) {
+        sig.write().retain(|name, _| names.contains(name));
+    }
 }
 
 // ── Site export/import ────────────────────────────────────────

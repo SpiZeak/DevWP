@@ -34,9 +34,20 @@ fn already_running() -> bool {
 /// showing the transfer modal while it runs. Must be called after the
 /// destination was chosen (rfd dialogs must run on the UI thread).
 pub fn start_site_export(site: Site, dest: PathBuf) {
+    run_site_export(site, dest, false);
+}
+
+/// Like [`start_site_export`], then delete the site — only when the export
+/// succeeded, so a failed archive never costs the site.
+pub fn start_site_export_then_delete(site: Site, dest: PathBuf) {
+    run_site_export(site, dest, true);
+}
+
+fn run_site_export(site: Site, dest: PathBuf, delete_after: bool) {
     if already_running() {
         return;
     }
+    let site_for_delete = site.clone();
     state::set_site_transfer(Some(SiteTransferJob {
         exporting: true,
         site: site.name.clone(),
@@ -52,10 +63,34 @@ pub fn start_site_export(site: Site, dest: PathBuf) {
         let result = tokio::task::spawn_blocking(move || export_site(site, dest, &progress)).await;
         state::set_site_transfer(None);
         match result {
-            Ok(Ok(path)) => state::push_notification(
-                NotificationType::Success,
-                format!("Site {} exported to {}", site_name, path.display()),
-            ),
+            Ok(Ok(path)) => {
+                state::push_notification(
+                    NotificationType::Success,
+                    format!("Site {} exported to {}", site_name, path.display()),
+                );
+                if delete_after {
+                    // delete_site reports its own success notification.
+                    let deleted = tokio::task::spawn_blocking(move || {
+                        crate::backend::site::delete_site(site_for_delete)
+                    })
+                    .await;
+                    match deleted {
+                        Ok(Ok(())) => {}
+                        Ok(Err(e)) => state::push_notification(
+                            NotificationType::Error,
+                            format!("Failed to delete site {site_name}: {e}"),
+                        ),
+                        Err(e) => state::push_notification(
+                            NotificationType::Error,
+                            format!("Failed to delete site {site_name}: task error: {e}"),
+                        ),
+                    }
+                    let sites = tokio::task::spawn_blocking(crate::backend::site::get_sites)
+                        .await
+                        .unwrap_or_default();
+                    state::set_sites(sites);
+                }
+            }
             Ok(Err(e)) => state::push_notification(
                 NotificationType::Error,
                 format!("Export of {site_name} failed: {e}"),
