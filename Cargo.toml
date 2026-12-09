@@ -1,6 +1,6 @@
 [package]
 name = "devwp"
-version = "0.15.0"
+version = "0.16.0"
 description = "DevWP – desktop app for local WordPress development, built in Rust with Dioxus on a Docker stack of FrankenPHP, MariaDB, Redis and Mailpit"
 authors = ["Trewhitt"]
 repository = "https://github.com/SpiZeak/DevWP"
@@ -46,7 +46,7 @@ topics = ["wordpress", "docker", "rust", "dioxus", "frankenphp", "local-developm
 #   DMG:      DevWP_<version>_aarch64.dmg
 [package.metadata.packager]
 name = "devwp"
-version = "0.15.0"
+version = "0.16.0"
 description = "DevWP – desktop app for local WordPress development, built in Rust with Dioxus on a Docker stack of FrankenPHP, MariaDB, Redis and Mailpit"
 homepage = "https://github.com/SpiZeak/DevWP"
 authors = ["Trewhitt"]
