@@ -13,8 +13,8 @@ use crate::components::transfer::{
 };
 use crate::components::ui::{Icon, Spinner};
 use crate::components::{
-    stack_ready, start_wp_update_checks, ComposerModal, CreateSiteModal, EditSiteData,
-    EditSiteModal, SiteInfo, SiteItem, WpCliModal,
+    recheck_wp_updates, stack_ready, start_wp_update_checks, ComposerModal, CreateSiteModal,
+    EditSiteData, EditSiteModal, SiteInfo, SiteItem, WpCliModal,
 };
 use crate::state;
 use dioxus::prelude::*;
@@ -52,6 +52,24 @@ async fn refresh_activity(targets: Vec<(String, String)>) {
             }
         })
         .await;
+}
+
+/// Re-run `site`'s activity scan and WordPress update check (when its
+/// detail is opened), so the detail shows current results.
+fn recheck_site(site: &Site) {
+    if site.status == SiteStatus::Provisioning {
+        return;
+    }
+    state::clear_site_activity(&site.name);
+    let (name, path) = (site.name.clone(), site.path.clone());
+    spawn(async move {
+        let result =
+            tokio::task::spawn_blocking(move || activity::site_activity(Path::new(&path))).await;
+        if let Ok(found) = result {
+            state::set_site_activity(name, found);
+        }
+    });
+    recheck_wp_updates(site.clone());
 }
 
 /// Order two settled sites for `mode`, ties broken by name. Sites whose
@@ -546,6 +564,7 @@ pub fn SiteList() -> Element {
                                             activity: activity_map.get(&site.name).cloned(),
                                             updates: updates_map.get(&site.name).cloned(),
                                             on_select_site: move |s: Rc<Site>| {
+                                                recheck_site(&s);
                                                 *selected_site.write() = Some(s);
                                             },
                                             on_open_url: move |url: String| {

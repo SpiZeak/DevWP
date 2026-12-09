@@ -58,36 +58,56 @@ pub fn start_wp_update_checks(sites: Vec<Site>) {
 
     spawn(async move {
         stream::iter(pending)
-            .map(|site| async move {
-                let name = site.name.clone();
-                let progress_name = name.clone();
-                let result = tokio::task::spawn_blocking(move || {
-                    let started = Instant::now();
-                    check_wp_updates(&site, |step, partial| {
-                        state::update_wp_update_check(
-                            &progress_name,
-                            WpUpdateCheck::Checking(WpUpdateProgress {
-                                step,
-                                started,
-                                partial: partial.clone(),
-                            }),
-                        );
-                    })
-                })
-                .await;
-                (name, result)
-            })
+            .map(run_check)
             .buffer_unordered(PARALLEL_CHECKS)
-            .for_each(|(name, result)| async move {
-                let check = match result {
-                    Ok(Ok(updates)) => WpUpdateCheck::Done(updates),
-                    Ok(Err(e)) => WpUpdateCheck::Failed(e),
-                    Err(e) => WpUpdateCheck::Failed(format!("task error: {e}")),
-                };
-                state::update_wp_update_check(&name, check);
-            })
+            .for_each(|()| async {})
             .await;
     });
+}
+
+/// Check `site` again now, even if it already has a result (opening a site
+/// re-runs its checks). Skipped while its check is queued or running, a
+/// provisioning site, or when WP-CLI cannot run.
+pub fn recheck_wp_updates(site: Site) {
+    if site.status == SiteStatus::Provisioning || !stack_ready(&state::containers_signal().peek()) {
+        return;
+    }
+    let busy = matches!(
+        state::wp_updates_signal().peek().get(&site.name),
+        Some(WpUpdateCheck::Queued | WpUpdateCheck::Checking(_))
+    );
+    if busy {
+        return;
+    }
+    state::set_wp_update_check(site.name.clone(), WpUpdateCheck::Queued);
+    spawn(run_check(site));
+}
+
+/// Run one site's check on a blocking task, publishing each step and the
+/// result to `state::wp_updates`.
+async fn run_check(site: Site) {
+    let name = site.name.clone();
+    let progress_name = name.clone();
+    let result = tokio::task::spawn_blocking(move || {
+        let started = Instant::now();
+        check_wp_updates(&site, |step, partial| {
+            state::update_wp_update_check(
+                &progress_name,
+                WpUpdateCheck::Checking(WpUpdateProgress {
+                    step,
+                    started,
+                    partial: partial.clone(),
+                }),
+            );
+        })
+    })
+    .await;
+    let check = match result {
+        Ok(Ok(updates)) => WpUpdateCheck::Done(updates),
+        Ok(Err(e)) => WpUpdateCheck::Failed(e),
+        Err(e) => WpUpdateCheck::Failed(format!("task error: {e}")),
+    };
+    state::update_wp_update_check(&name, check);
 }
 
 /// "Checking plugin updates (3/5)".

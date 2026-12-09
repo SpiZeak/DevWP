@@ -340,6 +340,14 @@ pub fn set_site_activity(name: String, activity: SiteActivity) {
     sig.write().insert(name, activity);
 }
 
+/// Forget `name`'s activity so it shows as being checked until rescanned.
+pub fn clear_site_activity(name: &str) {
+    let mut sig = *site_activity_signal();
+    if sig.peek().contains_key(name) {
+        sig.write().remove(name);
+    }
+}
+
 /// Drop activity entries for sites that no longer exist.
 pub fn retain_site_activity(names: &[String]) {
     let mut sig = *site_activity_signal();

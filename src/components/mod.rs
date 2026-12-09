@@ -31,5 +31,7 @@ pub use title_bar::TitleBar;
 pub use transfer::{start_site_export, start_site_import, TransferModal};
 pub use versions::Versions;
 pub use wp_cli::WpCliModal;
-pub use wp_updates::{stack_ready, start_wp_update_checks, WpUpdatesBadge, WpUpdatesSection};
+pub use wp_updates::{
+    recheck_wp_updates, stack_ready, start_wp_update_checks, WpUpdatesBadge, WpUpdatesSection,
+};
 pub use xdebug_switch::XdebugSwitch;
