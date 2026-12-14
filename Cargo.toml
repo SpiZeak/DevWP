@@ -6,7 +6,7 @@ authors = ["Trewhitt"]
 repository = "https://github.com/SpiZeak/DevWP"
 license = "MIT"
 edition = "2021"
-rust-version = "1.83"
+rust-version = "1.90"
 
 [lib]
 name = "devwp"
@@ -20,7 +20,7 @@ path = "src/main.rs"
 bollard = "0.21.1"
 bytes = "1.12.1"
 clap = { version = "4", features = ["derive"] }
-dioxus = { version = "0.7.10", features = ["desktop"] }
+dioxus = { version = "0.8.0-alpha.4", features = ["desktop"] }
 futures-util = "0.3"
 http-body-util = "0.1.5"
 rfd = "0.17"

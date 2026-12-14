@@ -40,7 +40,7 @@ pub fn SiteItem(
             tabindex: 0,
             onclick: move |_ev: MouseEvent| on_select_site.call(Rc::clone(&site_for_select)),
             onkeydown: move |ev: KeyboardEvent| {
-                if ev.key() == Key::Enter || ev.key() == Key::Character(" ".to_string()) {
+                if ev.key() == Key::Named(NamedKey::Enter) || ev.key() == Key::Character(" ".to_string()) {
                     ev.prevent_default();
                     on_select_site.call(Rc::clone(&site_for_select_key));
                 }

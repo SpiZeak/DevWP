@@ -7,7 +7,7 @@
 //! project's containers; volumes and the network are kept so data survives
 //! and the next start is fast.
 //!
-//! Close interception pattern (Dioxus 0.7 has no prevent-close API):
+//! Close interception pattern (Dioxus has no prevent-close API):
 //! the window starts with `WindowCloseBehaviour::WindowHides`. When the user
 //! requests a close, [`request_shutdown`] runs the teardown in the
 //! background and flips the shutdown-done signal; the UI component watching

@@ -516,10 +516,12 @@ mod tests {
     fn env_map_bool_stringifies_and_list_passes_through() {
         let compose = load_compose().unwrap();
         let mariadb_env = compose.services["mariadb"].env_vec();
-        assert!(mariadb_env.contains(&"MARIADB_AUTO_UPGRADE=true".to_string()));
-        assert!(mariadb_env.contains(&"MARIADB_ROOT_PASSWORD=root".to_string()));
+        assert!(mariadb_env.iter().any(|i| i == "MARIADB_AUTO_UPGRADE=true"));
+        assert!(mariadb_env
+            .iter()
+            .any(|i| i == "MARIADB_ROOT_PASSWORD=root"));
         let mailpit_env = compose.services["mailpit"].env_vec();
-        assert!(mailpit_env.contains(&"MP_SMTP_AUTH_ACCEPT_ANY=1".to_string()));
+        assert!(mailpit_env.iter().any(|i| i == "MP_SMTP_AUTH_ACCEPT_ANY=1"));
     }
 
     #[test]
@@ -574,7 +576,7 @@ mod tests {
             .test
             .clone();
         assert_eq!(mariadb_test[0], "CMD");
-        assert!(mariadb_test.contains(&"mariadb-admin".to_string()));
+        assert!(mariadb_test.iter().any(|i| i == "mariadb-admin"));
     }
 
     #[test]
@@ -582,11 +584,13 @@ mod tests {
         let compose = load_compose().unwrap();
         let mariadb_cmd = compose.services["mariadb"].command_vec().unwrap();
         assert_eq!(mariadb_cmd[0], "--bind-address=0.0.0.0");
-        assert!(mariadb_cmd.contains(&"--innodb-buffer-pool-size=2G".to_string()));
+        assert!(mariadb_cmd
+            .iter()
+            .any(|i| i == "--innodb-buffer-pool-size=2G"));
         // List form (used for redis so the empty `--save ""` arg survives).
         let redis_cmd = compose.services["redis"].command_vec().unwrap();
         assert_eq!(redis_cmd[0], "redis-server");
-        assert!(redis_cmd.contains(&"--maxmemory".to_string()));
+        assert!(redis_cmd.iter().any(|i| i == "--maxmemory"));
         // The empty string argument must be preserved (disables RDB saves).
         let save_idx = redis_cmd
             .iter()
@@ -642,7 +646,9 @@ mod tests {
     fn named_volumes_get_project_prefix() {
         let compose = load_compose().unwrap();
         let mariadb_binds = compose.services["mariadb"].binds().unwrap();
-        assert!(mariadb_binds.contains(&"devwp_mariadb:/var/lib/mysql".to_string()));
+        assert!(mariadb_binds
+            .iter()
+            .any(|i| i == "devwp_mariadb:/var/lib/mysql"));
         assert_eq!(
             compose.volume_names(),
             vec!["devwp_mariadb".to_string(), "devwp_redis".to_string()]

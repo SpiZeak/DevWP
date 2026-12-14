@@ -255,7 +255,7 @@ pub fn SiteToolbar(
                     class: "peer bg-transparent pr-9 pl-9 rounded-l-md focus:outline-none w-full h-full text-seasalt text-sm placeholder:text-faint",
                     oninput: move |ev| on_query.call(ev.value()),
                     onkeydown: move |ev: KeyboardEvent| {
-                        if ev.key() == Key::Escape {
+                        if ev.key() == Key::Named(NamedKey::Escape) {
                             ev.prevent_default();
                             if query.is_empty() {
                                 let _ = eval("document.getElementById('site-search')?.blur();");
@@ -327,7 +327,7 @@ fn ToolbarMenu(
         div {
             class: "relative shrink-0",
             onkeydown: move |ev: KeyboardEvent| {
-                if ev.key() == Key::Escape && open() {
+                if ev.key() == Key::Named(NamedKey::Escape) && open() {
                     ev.stop_propagation();
                     open.set(false);
                 }

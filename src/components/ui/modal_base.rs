@@ -31,7 +31,7 @@ pub fn ModalBase(
             "aria-labelledby": {title_id.clone()},
             onclick: move |_| on_close.call(()),
             onkeydown: move |ev: KeyboardEvent| {
-                if ev.key() == Key::Escape {
+                if ev.key() == Key::Named(NamedKey::Escape) {
                     on_close.call(());
                 }
             },
