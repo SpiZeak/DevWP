@@ -4,7 +4,7 @@
 # Pinned base tag (check https://hub.docker.com/r/dunglas/frankenphp/tags when
 # bumping). Debian (glibc), not Alpine: musl builds are slower under ZTS —
 # see https://frankenphp.dev/docs/performance/
-ARG FRANKENPHP_IMAGE=dunglas/frankenphp:1.14-php8.6-trixie
+ARG FRANKENPHP_IMAGE=dunglas/frankenphp:1.14.1-php8.6-trixie
 
 FROM ${FRANKENPHP_IMAGE}
 

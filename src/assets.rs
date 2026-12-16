@@ -4,8 +4,8 @@
 //! `/assets/*` path (via `use_asset_handler`), so the webview loads them
 //! same-origin. Keeping everything embedded (instead of relying on filesystem
 //! layout next to the executable) makes `cargo run` and every packaged bundle
-//! behave identically. Fonts are the full static MonaspaceNeon NF set (~52 MB);
-//! switching to the variable font later would shrink the binary a lot.
+//! behave identically. Fonts are the four MonaspaceNeon NF weights the UI uses
+//! (~4.8 MB total); the full static set would add ~50 MB to the binary.
 
 use dioxus::desktop::wry::http::{Request, Response};
 use dioxus::desktop::RequestAsyncResponder;

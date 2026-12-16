@@ -108,7 +108,7 @@ pub fn WpCliModal(site: Rc<Site>, on_close: EventHandler<()>) -> Element {
                 // conditionally mounted and every close path unmounts it,
                 // but the run must finalize (status + notification) even
                 // after the modal is gone.
-                dioxus::dioxus_core::spawn_forever(async move {
+                dioxus::core::spawn_forever(async move {
                     wp_cli::run_wp_cli_job(handle.id, request, handle.cancel).await;
                 });
             }
@@ -219,7 +219,7 @@ pub fn WpCliModal(site: Rc<Site>, on_close: EventHandler<()>) -> Element {
                         },
                         onkeydown: move |ev: KeyboardEvent| {
                             match ev.key() {
-                                Key::Enter => {
+                                Key::Named(NamedKey::Enter) => {
                                     if !*focused_running.read()
                                         && !command.read().trim().is_empty()
                                     {
@@ -227,7 +227,7 @@ pub fn WpCliModal(site: Rc<Site>, on_close: EventHandler<()>) -> Element {
                                         handle_run.call(());
                                     }
                                 }
-                                Key::ArrowUp => {
+                                Key::Named(NamedKey::ArrowUp) => {
                                     ev.prevent_default();
                                     if !nav_history.is_empty() {
                                         let current = *history_pos.read();
@@ -240,7 +240,7 @@ pub fn WpCliModal(site: Rc<Site>, on_close: EventHandler<()>) -> Element {
                                         *history_pos.write() = Some(next);
                                     }
                                 }
-                                Key::ArrowDown => {
+                                Key::Named(NamedKey::ArrowDown) => {
                                     ev.prevent_default();
                                     let current = *history_pos.read();
                                     if let Some(index) = current {

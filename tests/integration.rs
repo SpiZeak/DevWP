@@ -7,7 +7,7 @@
 //! Every test that touches the Docker stack takes `STACK_LOCK` — several of
 //! them mutate shared containers (restart, teardown) and must not race.
 
-use dioxus::dioxus_core::{NoOpMutations, RuntimeGuard, VirtualDom};
+use dioxus::core::{NoOpMutations, RuntimeGuard, VirtualDom};
 use dioxus::prelude::*;
 
 use devwp::backend::docker::{self, ContainerState};

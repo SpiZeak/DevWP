@@ -1072,7 +1072,7 @@ fn block_on<F: std::future::Future>(future: F) -> F::Output {
 /// `spawn_blocking` thread panics ("Must be called from inside a Dioxus
 /// runtime"), which used to break `devwp wp` against a running stack.
 fn with_runtime<T>(f: impl FnOnce() -> T) -> T {
-    use dioxus::dioxus_core::{NoOpMutations, RuntimeGuard, VirtualDom};
+    use dioxus::core::{NoOpMutations, RuntimeGuard, VirtualDom};
     use dioxus::prelude::*;
 
     let mut dom = VirtualDom::new(|| rsx! { div { "cli" } });

@@ -1,6 +1,6 @@
 # DevWP
 
-A pure-Rust desktop application (Dioxus 0.7, desktop) for simplified local
+A pure-Rust desktop application (Dioxus 0.8, desktop) for simplified local
 WordPress development using Docker and FrankenPHP. DevWP began as an Electron
 app, then moved to Tauri; that React/TypeScript Tauri frontend was in turn
 migrated to a single Rust binary: RSX components call backend
@@ -9,8 +9,8 @@ functions directly (no IPC, no Node toolchain), state lives in process-wide
 
 ## Tech Stack
 
-- Language: Rust (edition 2021, MSRV `1.83` per `Cargo.toml`; CI builds on stable)
-- Framework: Dioxus 0.7 `desktop` feature — WebKitGTK (Linux) / WebView2 (Windows) / WKWebView (macOS) webview
+- Language: Rust (edition 2021, MSRV `1.90` per `Cargo.toml`; CI builds on stable)
+- Framework: Dioxus 0.8 `desktop` feature — WebKitGTK (Linux) / WebView2 (Windows) / WKWebView (macOS) webview
 - Package manager: `cargo` (no Node toolchain for the app; Tailwind CLI is a standalone binary)
 - Key deps: `dioxus`, `rfd` (file dialogs), `serde`/`serde_json`, `shell-words`, `tokio` (rt only), `tracing`
 - Infra: Docker Compose stack — `web` (FrankenPHP: Caddy + embedded PHP 8.6), `mariadb`, `redis`, `mailpit` (see `compose.yml`)
@@ -106,8 +106,8 @@ build args for the web image). The Rust code reads no app env vars.
 
 ## Gotchas
 
-- **No `rust-toolchain.toml`**: MSRV `1.83` is declared in `Cargo.toml`; CI uses `dtolnay/rust-toolchain@stable`. The local checkout is on nightly — fine, but don't rely on nightly-only features if targeting MSRV.
-- **Linux native deps required to build**: `libwebkit2gtk-4.1-dev` (mandatory), plus `libappindicator3-dev`, `libxdo-dev` (linker `-lxdo` from `libxdo-sys`/`global_hotkey`), `librsvg2-dev`, `patchelf` for packaging. Without these `cargo build`/`cargo run` fails on Linux. CI installs them in every workflow.
+- **No `rust-toolchain.toml`**: MSRV `1.90` is declared in `Cargo.toml`; CI uses `dtolnay/rust-toolchain@stable`. The local checkout is on nightly — fine, but don't rely on nightly-only features if targeting MSRV.
+- **Linux native deps required to build**: `libwebkit2gtk-4.1-dev` (mandatory), plus `libappindicator3-dev`, `librsvg2-dev`, `patchelf` for packaging. Without these `cargo build`/`cargo run` fails on Linux. CI installs them in every workflow.
 - **Integration tests are side-effectful**: `cargo test --test integration` provisions via the `docker compose` CLI in CI and mutates the local Docker stack when it is up (toggles xdebug, runs `wp --info`). They skip gracefully when the Docker daemon is absent, but with Docker present they act on the real stack — run deliberately, not as a fast loop.
 - **The app never spawns the docker CLI**: all Docker operations go through Bollard (unix socket / named pipe). The `docker compose` CLI remains only for CI provisioning and developer workflows; the two interoperate because all app-created resources carry compose-identical names/labels (`devwp` project). See `docs/bollard-migration-plan.md`.
 - **DB creds are hardcoded** in `src/backend/utils.rs` and must stay in sync with `compose.yml` (both `root`/`root`). Changing one without the other breaks DB access.
@@ -117,7 +117,7 @@ build args for the web image). The Rust code reads no app env vars.
 - **Git submodules**: CI checks out with `submodules: recursive`; `.gitmodules` is present.
 - **GitHub "About" metadata comes from `Cargo.toml`**: `package.description` and `package.metadata.github.topics` are pushed to the repo description/topics by `.github/workflows/repo-metadata.yml` on master pushes touching `Cargo.toml`. Edit them there, not in the repo settings. Needs the `REPO_METADATA_TOKEN` secret (fine-grained PAT, Administration: write); without it the job warns and skips.
 - **`compose.yml` mounts host paths**: `~/www` (webroot), `~/.ssh`, `~/.config/composer` are bind-mounted — they must exist on the host for the stack to behave.
-- **FrankenPHP base tag is pinned** (`dunglas/frankenphp:1.14-php8.6-trixie`, recorded in `config/frankenphp/Dockerfile`); bump deliberately.
+- **FrankenPHP base tag is pinned** (`dunglas/frankenphp:1.14.1-php8.6-trixie`, recorded in `config/frankenphp/Dockerfile`); bump deliberately.
 - **`/usr/local/bin/php` inside `devwp_web` is a shim** (`config/frankenphp/php-shim.sh`): `frankenphp php-cli` rejects `-d`, so the shim strips `-d` pairs and applies the WP-CLI `error_reporting` via the `cli-extra` ini scan dir. WP-CLI/composer/`php -r` probes depend on it.
 - **`MAGICK_THREAD_LIMIT=1`** is baked into the image: imagick's OpenMP threads crash FrankenPHP (documented upstream known issue).
 - **Worker mode is experimental and opt-in per site** (multisite refused). Workers boot WordPress once and reset per-request state themselves (`config/frankenphp/template-worker.php`); `exit()` redirects recycle workers; step debugging requires worker mode off. Mutating wp-cli commands restart workers via `POST localhost:2019/frankenphp/workers/restart`.
@@ -140,7 +140,7 @@ cargo test --test integration
 ```
 
 Confirmed passing on this checkout: fmt PASS, check PASS, clippy PASS,
-`cargo test --lib --bins` → 86 passed / 0 failed. Integration skipped (requires
+`cargo test --lib --bins` → 103 passed / 0 failed. Integration skipped (requires
 compose stack; side-effectful on local Docker).
 
 ## E2E / UI Verification

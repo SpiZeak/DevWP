@@ -1,7 +1,7 @@
 # Architecture
 
 DevWP is a pure-Rust desktop application built with the Dioxus framework
-(0.7, desktop feature) running in a WebKitGTK (Linux) / WebView2 (Windows) /
+(0.8, desktop feature) running in a WebKitGTK (Linux) / WebView2 (Windows) /
 WKWebView (macOS) webview. There is no JavaScript frontend and no IPC layer:
 the RSX UI calls the Rust backend functions directly.
 
@@ -11,7 +11,7 @@ the RSX UI calls the Rust backend functions directly.
 src/main.rs            entry point: window config and icon
 src/app.rs             root component: compose-up on launch, close interception
 src/state.rs           global SyncSignal state (cross-thread safe)
-src/assets.rs          embedded CSS + fonts served through the custom protocol
+src/assets.rs          embedded CSS + fonts served through the dioxus asset handler
 src/backend/           pure Rust functions (docker, site, settings, wp_cli, xdebug, system, lifecycle)
 src/components/        RSX components (services, site list, modals, ui primitives)
 tests/integration.rs   backend tests against the real compose stack
